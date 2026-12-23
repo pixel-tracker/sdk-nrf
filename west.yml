@@ -131,7 +131,7 @@ manifest:
           compare-by-default: true
     - name: mcuboot
       url: https://github.com/pixel-tracker/sdk-mcuboot
-      revision: feat/nrf54lm20-mcuboot-serial-recovery
+      revision: 526bb492bd0da67683f2227620360b59f22ebb06
       path: bootloader/mcuboot
     - name: qcbor
       url: https://github.com/laurencelundblade/QCBOR
