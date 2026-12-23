@@ -130,8 +130,8 @@ manifest:
           upstream-sha: 1225729e8d84075f03bf9fc51eee85d84dfb0091
           compare-by-default: true
     - name: mcuboot
-      repo-path: sdk-mcuboot
-      revision: ncs-v3.1.1
+      url: https://github.com/pixel-tracker/sdk-mcuboot
+      revision: 526bb492bd0da67683f2227620360b59f22ebb06
       path: bootloader/mcuboot
     - name: qcbor
       url: https://github.com/laurencelundblade/QCBOR

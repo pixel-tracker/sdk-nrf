@@ -1570,12 +1570,45 @@ static void on_radio_disabled_tx_wait_for_ack(void)
 	}
 }
 
+static inline uint32_t prx_rx_shorts(void)
+{
+#if defined(RADIO_SHORTS_RXREADY_START_Msk)
+	if (esb_cfg.use_fast_ramp_up && !fast_switching && ack_handler != NULL) {
+		/* Defer TXREADY->START until on_radio_disabled_rx() finishes building the ACK PDU;
+		 * keep DISABLED->TXEN in hardware so radio TX ramp and FEM PA timer start together.
+		 */
+		return (radio_shorts_common & ~NRF_RADIO_SHORT_READY_START_MASK) |
+		       NRF_RADIO_SHORT_RXREADY_START_MASK |
+		       NRF_RADIO_SHORT_DISABLED_TXEN_MASK;
+	}
+#endif
+	return radio_shorts_common | NRF_RADIO_SHORT_DISABLED_TXEN_MASK;
+}
+
+static inline uint32_t prx_tx_ack_shorts(void)
+{
+#if defined(RADIO_SHORTS_TXREADY_START_Msk)
+	if (esb_cfg.use_fast_ramp_up && !fast_switching && ack_handler != NULL) {
+		/* Defer RXREADY->START until on_radio_disabled_rx_ack() restores rx_payload_buffer. */
+		return (radio_shorts_common & ~NRF_RADIO_SHORT_READY_START_MASK) |
+		       NRF_RADIO_SHORT_TXREADY_START_MASK |
+		       NRF_RADIO_SHORT_DISABLED_RXEN_MASK;
+	}
+#endif
+	return radio_shorts_common | NRF_RADIO_SHORT_DISABLED_RXEN_MASK;
+}
+
 static void clear_events_restart_rx(void)
 {
 	esb_fem_lna_reset();
 	esb_ppi_for_txrx_clear(true, false);
 
+#if defined(RADIO_SHORTS_RXREADY_START_Msk)
+	nrf_radio_shorts_set(NRF_RADIO,
+		(radio_shorts_common & ~NRF_RADIO_SHORT_READY_START_MASK));
+#else
 	nrf_radio_shorts_set(NRF_RADIO, radio_shorts_common);
+#endif
 
 	update_rf_payload_format(esb_cfg.payload_length);
 
@@ -1590,7 +1623,7 @@ static void clear_events_restart_rx(void)
 
 	nrf_radio_event_clear(NRF_RADIO, NRF_RADIO_EVENT_DISABLED);
 
-	nrf_radio_shorts_set(NRF_RADIO, (radio_shorts_common | NRF_RADIO_SHORT_DISABLED_TXEN_MASK));
+	nrf_radio_shorts_set(NRF_RADIO, prx_rx_shorts());
 
 	esb_ppi_for_txrx_set(true, false);
 	esb_fem_for_rx_set();
@@ -1734,8 +1767,15 @@ static void on_radio_disabled_rx(void)
 			nrf_radio_shorts_set(NRF_RADIO, radio_shorts_common);
 			nrf_radio_task_trigger(NRF_RADIO, NRF_RADIO_TASK_TXEN);
 		} else {
-			nrf_radio_shorts_set(NRF_RADIO,
-				     (radio_shorts_common | NRF_RADIO_SHORT_DISABLED_RXEN_MASK));
+			nrf_radio_shorts_set(NRF_RADIO, prx_tx_ack_shorts());
+#if defined(RADIO_SHORTS_TXREADY_START_Msk)
+			if (esb_cfg.use_fast_ramp_up && ack_handler != NULL) {
+				(void)NRF_RADIO->SHORTS;
+				if (nrf_radio_state_get(NRF_RADIO) == NRF_RADIO_STATE_TXIDLE) {
+					nrf_radio_task_trigger(NRF_RADIO, NRF_RADIO_TASK_START);
+				}
+			}
+#endif
 		}
 
 		on_radio_disabled = on_radio_disabled_rx_ack;
@@ -1766,8 +1806,15 @@ static void on_radio_disabled_rx_ack(void)
 		nrf_radio_shorts_set(NRF_RADIO, radio_shorts_common);
 		nrf_radio_task_trigger(NRF_RADIO, NRF_RADIO_TASK_RXEN);
 	} else {
-		nrf_radio_shorts_set(NRF_RADIO, (radio_shorts_common |
-						 NRF_RADIO_SHORT_DISABLED_TXEN_MASK));
+		nrf_radio_shorts_set(NRF_RADIO, prx_rx_shorts());
+#if defined(RADIO_SHORTS_RXREADY_START_Msk)
+		if (esb_cfg.use_fast_ramp_up && ack_handler != NULL) {
+			(void)NRF_RADIO->SHORTS;
+			if (nrf_radio_state_get(NRF_RADIO) == NRF_RADIO_STATE_RXIDLE) {
+				nrf_radio_task_trigger(NRF_RADIO, NRF_RADIO_TASK_START);
+			}
+		}
+#endif
 	}
 	on_radio_disabled = on_radio_disabled_rx;
 
@@ -2523,8 +2570,7 @@ int esb_start_rx(void)
 		nrf_radio_shorts_set(NRF_RADIO, radio_shorts_common);
 		nrf_radio_int_enable(NRF_RADIO, ESB_RADIO_INT_END_MASK);
 	} else {
-		nrf_radio_shorts_set(NRF_RADIO, (radio_shorts_common |
-						 NRF_RADIO_SHORT_DISABLED_TXEN_MASK));
+		nrf_radio_shorts_set(NRF_RADIO, prx_rx_shorts());
 	}
 
 	nrf_radio_int_enable(NRF_RADIO, NRF_RADIO_INT_DISABLED_MASK);
